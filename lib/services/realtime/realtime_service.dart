@@ -241,7 +241,6 @@ class SocketRealtimeService implements RealtimeService {
             .setReconnectionAttempts(999)
             .setReconnectionDelay(2000)
             .setExtraHeaders({
-              'ngrok-skip-browser-warning': 'true',
               if (accessToken.isNotEmpty) 'Authorization': 'Bearer $accessToken',
             })
             .setAuth(accessToken.isEmpty ? {} : {'token': accessToken})
@@ -370,7 +369,7 @@ DriverLocationPayload payloadFromSample({
   );
 }
 
-/// Resolves socket order / partner IDs (test overrides for ngrok sandbox).
+/// Resolves socket order / partner IDs (test overrides for sandbox).
 ({String orderId, String deliveryPartnerId}) resolveDeliverySocketIds({
   required String rideId,
   required String driverId,

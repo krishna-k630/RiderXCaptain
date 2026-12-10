@@ -20,14 +20,14 @@ class AppConfig {
 
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: '',
+    defaultValue: 'https://gps-tracking-9edc.onrender.com/',
   );
 
   /// Socket.IO base URL for realtime delivery tracking.
   /// Override with `--dart-define=SOCKET_URL=...`
   static const String socketUrl = String.fromEnvironment(
     'SOCKET_URL',
-    defaultValue: 'https://joycelyn-legal-iris.ngrok-free.dev/',
+    defaultValue: 'https://gps-tracking-9edc.onrender.com/',
   );
 
   /// Demo authentication is enabled only outside production.
