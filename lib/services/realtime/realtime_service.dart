@@ -222,6 +222,11 @@ class SocketRealtimeService implements RealtimeService {
     if (_connectCompleter != null) {
       return _connectCompleter!.future;
     }
+    // Socket.IO is already reconnecting this socket. Disposing it here would
+    // restart the handshake on every call and never let it finish.
+    if (_socket != null && _status == RealtimeConnectionStatus.reconnecting) {
+      return;
+    }
 
     _connectCompleter = Completer<void>();
     _setStatus(
@@ -254,8 +259,14 @@ class SocketRealtimeService implements RealtimeService {
             _connectCompleter?.complete();
           }
         })
-        ..onDisconnect((_) {
-          _setStatus(RealtimeConnectionStatus.disconnected);
+        ..onDisconnect((reason) {
+          // Socket.IO reconnects by itself except after a deliberate disconnect.
+          _setStatus(
+            reason == 'io client disconnect' ||
+                    reason == 'io server disconnect'
+                ? RealtimeConnectionStatus.disconnected
+                : RealtimeConnectionStatus.reconnecting,
+          );
         })
         ..onConnectError((error) {
           _setStatus(RealtimeConnectionStatus.error);

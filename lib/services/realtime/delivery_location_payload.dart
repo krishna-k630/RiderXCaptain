@@ -8,6 +8,7 @@ class DeliveryLocationPayload {
     required this.heading,
     required this.speed,
     required this.timestamp,
+    this.sequence,
   });
 
   final String orderId;
@@ -19,6 +20,9 @@ class DeliveryLocationPayload {
   final double speed;
   final DateTime timestamp;
 
+  /// Per-ride publish counter. Lets customers drop duplicates and late events.
+  final int? sequence;
+
   Map<String, dynamic> toJson() => {
         'orderId': orderId,
         'deliveryPartnerId': deliveryPartnerId,
@@ -28,5 +32,6 @@ class DeliveryLocationPayload {
         'heading': heading,
         'speed': speed,
         'timestamp': timestamp.toUtc().toIso8601String(),
+        if (sequence != null) 'sequence': sequence,
       };
 }
