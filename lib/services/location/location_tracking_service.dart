@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
 
@@ -83,6 +84,11 @@ abstract class LocationTrackingService {
   });
   Future<void> stop();
   CaptainLocationSample? get lastKnown;
+
+  /// While held, the GPS stays in high-accuracy active-ride mode even if a
+  /// screen asks for a lower mode or stops watching. Owned by the active-ride
+  /// publisher, so leaving the navigation screen cannot stop ride tracking.
+  Future<void> holdActiveRideTracking(bool hold);
 }
 
 class GeolocatorLocationTrackingService implements LocationTrackingService {
@@ -90,6 +96,11 @@ class GeolocatorLocationTrackingService implements LocationTrackingService {
   final _controller = StreamController<CaptainLocationSample>.broadcast();
   CaptainLocationSample? _lastKnown;
   LocationTrackingMode _mode = LocationTrackingMode.offline;
+  bool _activeRideHold = false;
+  LocationTrackingMode? _runningMode;
+
+  LocationTrackingMode get _effectiveMode =>
+      _activeRideHold ? LocationTrackingMode.activeRide : _mode;
 
   @override
   CaptainLocationSample? get lastKnown => _lastKnown;
@@ -152,9 +163,12 @@ class GeolocatorLocationTrackingService implements LocationTrackingService {
   }
 
   Future<void> _restartWatch() async {
+    final LocationTrackingMode mode = _effectiveMode;
+    if (_subscription != null && _runningMode == mode) return;
     await _subscription?.cancel();
     _subscription = null;
-    if (_mode == LocationTrackingMode.offline) return;
+    _runningMode = null;
+    if (mode == LocationTrackingMode.offline) return;
 
     final permission = await requestPermission();
     if (permission != LocationPermissionPhase.whileInUse &&
@@ -162,18 +176,9 @@ class GeolocatorLocationTrackingService implements LocationTrackingService {
       return;
     }
 
-    final interval = _mode == LocationTrackingMode.activeRide
-        ? AppConfig.activeRideLocationIntervalSeconds
-        : AppConfig.onlineLocationIntervalSeconds;
-
-    final settings = LocationSettings(
-      accuracy: LocationAccuracy.high,
-      distanceFilter: _mode == LocationTrackingMode.activeRide ? 5 : 12,
-      timeLimit: Duration(seconds: interval + 20),
-    );
-
+    _runningMode = mode;
     _subscription = Geolocator.getPositionStream(
-      locationSettings: settings,
+      locationSettings: _settingsFor(mode),
     ).listen(
       (position) {
         final sample = _toSample(position);
@@ -184,16 +189,78 @@ class GeolocatorLocationTrackingService implements LocationTrackingService {
         }
       },
       onError: (Object error, StackTrace stack) {
-        // Surface as stream pause; AvailabilityBloc handles GPS errors.
+        // A platform error ends this subscription; restart it so ride
+        // tracking never silently stops. AvailabilityBloc surfaces GPS errors.
+        _subscription = null;
+        _runningMode = null;
+        Future<void>.delayed(const Duration(seconds: 2), () {
+          if (_effectiveMode != LocationTrackingMode.offline) {
+            unawaited(_restartWatch());
+          }
+        });
       },
+      cancelOnError: true,
     );
+  }
+
+  /// No `timeLimit`: it ends the stream with a TimeoutException whenever the
+  /// captain waits longer than the limit (e.g. at a signal or the pickup).
+  LocationSettings _settingsFor(LocationTrackingMode mode) {
+    final bool active = mode == LocationTrackingMode.activeRide;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: active ? LocationAccuracy.best : LocationAccuracy.high,
+        distanceFilter: active ? 0 : 12,
+        intervalDuration: Duration(
+          milliseconds: active
+              ? AppConfig.activeRideGpsIntervalMs
+              : AppConfig.onlineLocationIntervalSeconds * 1000,
+        ),
+        // Keeps active-ride GPS alive while the app is backgrounded, using a
+        // location foreground service (while-in-use permission is enough
+        // when it starts from the foreground).
+        foregroundNotificationConfig: active
+            ? const ForegroundNotificationConfig(
+                notificationTitle: 'RideX Captain',
+                notificationText: 'Sharing your live location for the active ride',
+                notificationChannelName: 'Active ride location',
+                setOngoing: true,
+              )
+            : null,
+      );
+    }
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.macOS)) {
+      return AppleSettings(
+        accuracy:
+            active ? LocationAccuracy.bestForNavigation : LocationAccuracy.high,
+        activityType:
+            active ? ActivityType.automotiveNavigation : ActivityType.other,
+        distanceFilter: active ? 0 : 12,
+        pauseLocationUpdatesAutomatically: false,
+        allowBackgroundLocationUpdates: active,
+        showBackgroundLocationIndicator: active,
+      );
+    }
+    return LocationSettings(
+      accuracy: active ? LocationAccuracy.best : LocationAccuracy.high,
+      distanceFilter: active ? 0 : 12,
+    );
+  }
+
+  @override
+  Future<void> holdActiveRideTracking(bool hold) async {
+    if (_activeRideHold == hold) return;
+    _activeRideHold = hold;
+    await _restartWatch();
   }
 
   @override
   Future<void> stop() async {
     _mode = LocationTrackingMode.offline;
-    await _subscription?.cancel();
-    _subscription = null;
+    // An active ride keeps its GPS until the publisher releases the hold.
+    await _restartWatch();
   }
 
   CaptainLocationSample _toSample(Position position) {
@@ -219,6 +286,7 @@ class GeolocatorLocationTrackingService implements LocationTrackingService {
   }
 
   Future<void> dispose() async {
+    _activeRideHold = false;
     await stop();
     await _controller.close();
   }

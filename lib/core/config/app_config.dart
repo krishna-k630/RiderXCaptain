@@ -66,6 +66,19 @@ class AppConfig {
       Duration(seconds: deliveryLocationEmitIntervalSeconds);
 
   static const double staleLocationThresholdSeconds = 45;
+
+  /// Active-ride GPS request interval (Android fused provider).
+  static const int activeRideGpsIntervalMs = 1000;
+
+  /// `delivery:location` cadence while moving / while stationary.
+  static const int movingPublishIntervalMs = 1000;
+  static const int stationaryPublishIntervalMs = 5000;
+
+  /// Fixes worse than this are not published during an active ride.
+  static const double publishMaxAccuracyMeters = 50;
+
+  /// Implied speed above this (≈ 200 km/h) is a GPS jump, not movement.
+  static const double maxPlausibleSpeedMps = 55;
   static const double minAcceptableAccuracyMeters = 80;
 
   /// Incoming ride request timeout (absolute expiry is stamped at creation).

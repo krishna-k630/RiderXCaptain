@@ -54,7 +54,11 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>RideX Captain needs your location to show your position on the map, go online, and navigate to pickups.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>RideX Captain may use background location during active rides in a later release. For now, location is used while the app is open.</string>
+	<string>RideX Captain shares your live location with the customer during an active ride, including while the app is in the background.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>GMSApiKey</key>
 	<string>$(MAPS_API_KEY)</string>
 </dict>
